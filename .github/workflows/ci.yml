@@ -48,7 +48,7 @@ jobs:
       # Uncovered BLOCKS, not `go tool cover -func`'s total, which rounds to
       # 0.1% and passes at 99.95%; an empty profile fails.
       - name: Coverage is 100%
-        run: go run github.com/go-fleettools/fleettools/cmd/covblocks@v0.124.0 cover.out
+        run: env "$(go -C "${{ github.workspace }}/tools/covblocks" tool -n github.com/go-fleettools/fleettools/cmd/covblocks)" cover.out
 
   fuzz:
     runs-on: ubuntu-latest
@@ -66,7 +66,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27.4'
-      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - run: env "$(go -C "${{ github.workspace }}/tools/govulncheck" tool -n golang.org/x/vuln/cmd/govulncheck)" ./...
 
   # Big-endian and non-x86 targets: the key hierarchy, the OpenZFS fixtures
   # (little-endian on disk) and the AEADs must give the same bytes everywhere.
