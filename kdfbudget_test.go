@@ -35,15 +35,21 @@ func TestDeriveWrappingKeyRefusesHugeIters(t *testing.T) {
 }
 
 // OpenZFS's minimum (100000) and the largest count the default budget
-// accepts (2^31) are within the budget; 2^31 is charged, not run.
+// accepts (2^30, since both of the two SHA-1 output blocks are charged) are
+// within the budget; 2^30 is charged, not run. 2^31 is refused.
 func TestChargeItersAccepts(t *testing.T) {
 	n := []int{100000}
 	if strconv.IntSize == 64 {
-		n = append(n, 1<<31)
+		n = append(n, 1<<30)
 	}
 	for _, iters := range n {
 		if err := chargeIters(kdfbudget.Default(), iters); err != nil {
 			t.Errorf("iters %d refused: %v", iters, err)
+		}
+	}
+	if strconv.IntSize == 64 {
+		if err := chargeIters(kdfbudget.Default(), 1<<31); !errors.Is(err, ErrLimit) {
+			t.Errorf("2^31 iterations: got %v, want ErrLimit", err)
 		}
 	}
 	if _, err := DeriveWrappingKey([]byte("p"), make([]byte, 8), 100000); err != nil {
@@ -63,6 +69,29 @@ func TestChargeItersNonPositive(t *testing.T) {
 		if b.Spent() != 0 {
 			t.Errorf("iters %d spent %d units", iters, b.Spent())
 		}
+	}
+}
+
+// The derivation computes ceil(32/20) = 2 SHA-1 output blocks, each of iters
+// iterations, so the work charged is twice one block's (audit L2). The
+// oracle is an independent count of the compressions the SHA-1 PBKDF2 run
+// performs: iters per block, blocks = ceil(keyLen / hashLen).
+func TestChargeItersChargesEveryOutputBlock(t *testing.T) {
+	const iters = 1000
+	one := kdfbudget.Unlimited()
+	if err := one.ChargePBKDF2(kdfbudget.CostSHA1, iters); err != nil {
+		t.Fatal(err)
+	}
+	b := kdfbudget.Unlimited()
+	if err := chargeIters(b, iters); err != nil {
+		t.Fatal(err)
+	}
+	blocks := (WrappingKeyLen + 19) / 20
+	if blocks != 2 {
+		t.Fatalf("the oracle expects 2 blocks, computed %d", blocks)
+	}
+	if b.Spent() != uint64(blocks)*one.Spent() {
+		t.Errorf("charged %d units, want %d blocks of %d", b.Spent(), blocks, one.Spent())
 	}
 }
 

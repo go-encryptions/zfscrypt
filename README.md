@@ -44,7 +44,7 @@ blockKey, _ := zfscrypt.DeriveBlockKey(suite, mek, blockSalt)
 plain, err := zfscrypt.DecryptBlock(suite, blockKey, blockIV, blockMAC, ciphertext, ad)
 ```
 
-`HMAC(hmacKey, data)` exposes the keyed digest used for object-level integrity.
+`HMAC(hmacKey, data)` exposes the keyed digest used for object-level integrity. Compare a received MAC with `VerifyHMAC(hmacKey, data, want)`, which is constant-time, never with `bytes.Equal`. `DeriveBlockKey` requires a block salt of exactly `BlockSaltLen` (8) bytes. The PBKDF2 budget charges both SHA-1 output blocks of the 32-byte wrapping key, so the largest iteration count the default budget accepts is 2^30.
 
 ## Verified against OpenZFS
 
