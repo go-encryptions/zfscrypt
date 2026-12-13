@@ -9,6 +9,11 @@ import (
 	"github.com/go-encryptions/kdfbudget"
 )
 
+// pow2 returns 1<<shift as an int. The shift is a run-time value so that the
+// tests compile where int is 32 bits (an untyped constant 1<<62 is a compile
+// error on 386 and arm); every caller guards on strconv.IntSize first.
+func pow2(shift uint) int { return int(uint64(1) << shift) }
+
 // A dataset header is untrusted: pbkdf2iters = 1<<62 must be refused before
 // any hashing (it used to loop for centuries).
 func TestDeriveWrappingKeyRefusesHugeIters(t *testing.T) {
@@ -22,14 +27,14 @@ func TestDeriveWrappingKeyRefusesHugeIters(t *testing.T) {
 	}
 	t.Cleanup(func() { pbkdf2Key = orig })
 	b := kdfbudget.Default()
-	_, err := DeriveWrappingKeyBudget([]byte("p"), make([]byte, 8), 1<<62, b)
+	_, err := DeriveWrappingKeyBudget([]byte("p"), make([]byte, 8), pow2(62), b)
 	if !errors.Is(err, ErrLimit) {
 		t.Fatalf("got %v, want ErrLimit", err)
 	}
 	if b.Spent() != 0 {
 		t.Errorf("a refusal spent %d units", b.Spent())
 	}
-	if _, err := DeriveWrappingKey([]byte("p"), make([]byte, 8), 1<<62); !errors.Is(err, ErrLimit) {
+	if _, err := DeriveWrappingKey([]byte("p"), make([]byte, 8), pow2(62)); !errors.Is(err, ErrLimit) {
 		t.Fatalf("DeriveWrappingKey: got %v, want ErrLimit", err)
 	}
 }
@@ -40,7 +45,7 @@ func TestDeriveWrappingKeyRefusesHugeIters(t *testing.T) {
 func TestChargeItersAccepts(t *testing.T) {
 	n := []int{100000}
 	if strconv.IntSize == 64 {
-		n = append(n, 1<<30)
+		n = append(n, pow2(30))
 	}
 	for _, iters := range n {
 		if err := chargeIters(kdfbudget.Default(), iters); err != nil {
@@ -48,7 +53,7 @@ func TestChargeItersAccepts(t *testing.T) {
 		}
 	}
 	if strconv.IntSize == 64 {
-		if err := chargeIters(kdfbudget.Default(), 1<<31); !errors.Is(err, ErrLimit) {
+		if err := chargeIters(kdfbudget.Default(), pow2(31)); !errors.Is(err, ErrLimit) {
 			t.Errorf("2^31 iterations: got %v, want ErrLimit", err)
 		}
 	}
@@ -102,7 +107,7 @@ func TestChargeItersRefusalSpendsNothing(t *testing.T) {
 		t.Skip("needs a 64-bit int")
 	}
 	b := kdfbudget.Default()
-	if err := chargeIters(b, 1<<31); !errors.Is(err, ErrLimit) {
+	if err := chargeIters(b, pow2(31)); !errors.Is(err, ErrLimit) {
 		t.Fatalf("1<<31 iterations: got %v, want ErrLimit", err)
 	}
 	if b.Spent() != 0 {
