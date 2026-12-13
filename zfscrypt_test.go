@@ -148,11 +148,11 @@ func TestDeriveBlockKey(t *testing.T) {
 	mek := makePattern(32, 0xa0)
 
 	// Different salts → different keys.
-	k1, err := DeriveBlockKey(AES256CCM, mek, []byte("salt-A"))
+	k1, err := DeriveBlockKey(AES256CCM, mek, []byte("salt-A.."))
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
-	k2, _ := DeriveBlockKey(AES256CCM, mek, []byte("salt-B"))
+	k2, _ := DeriveBlockKey(AES256CCM, mek, []byte("salt-B.."))
 	if bytes.Equal(k1, k2) {
 		t.Errorf("different salts produced the same block key")
 	}
@@ -161,8 +161,8 @@ func TestDeriveBlockKey(t *testing.T) {
 	// salt is empty); the suite is not part of the derivation. Two
 	// 256-bit suites with the same salt therefore produce the SAME
 	// 32-byte key — they differ only in the AEAD mode used downstream.
-	kCCM, _ := DeriveBlockKey(AES256CCM, mek, []byte("salt"))
-	kGCM, _ := DeriveBlockKey(AES256GCM, mek, []byte("salt"))
+	kCCM, _ := DeriveBlockKey(AES256CCM, mek, []byte("saltsalt"))
+	kGCM, _ := DeriveBlockKey(AES256GCM, mek, []byte("saltsalt"))
 	if !bytes.Equal(kCCM, kGCM) {
 		t.Errorf("AES256-CCM and AES256-GCM block keys differ — the suite must NOT be bound into HKDF (OpenZFS binds only the salt)")
 	}
@@ -171,7 +171,7 @@ func TestDeriveBlockKey(t *testing.T) {
 	if got := len(kCCM); got != 32 {
 		t.Errorf("AES256 block key len = %d, want 32", got)
 	}
-	k128, err := DeriveBlockKey(AES128CCM, mek[:16], []byte("salt"))
+	k128, err := DeriveBlockKey(AES128CCM, mek[:16], []byte("saltsalt"))
 	if err != nil || len(k128) != 16 {
 		t.Errorf("AES128 block key len = %d (err %v), want 16", len(k128), err)
 	}
@@ -188,6 +188,15 @@ func TestDeriveBlockKey(t *testing.T) {
 		t.Errorf("DeriveBlockKey accepted a 16-byte MEK for a 256-bit suite")
 	}
 
+	// The per-block salt is exactly BlockSaltLen (ZIO_DATA_SALT_LEN) bytes:
+	// shorter, longer and empty are refused (audit I8), with a valid MEK, so
+	// only the salt check can be the cause.
+	for _, n := range []int{0, BlockSaltLen - 1, BlockSaltLen + 1} {
+		if _, err := DeriveBlockKey(AES256GCM, mek, make([]byte, n)); err == nil {
+			t.Errorf("DeriveBlockKey accepted a %d-byte salt", n)
+		}
+	}
+
 	// Unknown suite is rejected.
 	if _, err := DeriveBlockKey(SuiteInherit, mek, nil); err == nil {
 		t.Errorf("DeriveBlockKey accepted Suite=Inherit")
@@ -198,7 +207,7 @@ func TestDecryptBlockRoundTrip(t *testing.T) {
 	for _, suite := range []Suite{AES256CCM, AES256GCM} {
 		t.Run(suite.String(), func(t *testing.T) {
 			mek := makePattern(32, 0xa0)
-			blockKey, err := DeriveBlockKey(suite, mek, []byte("blocksalt"))
+			blockKey, err := DeriveBlockKey(suite, mek, []byte("blksalt!"))
 			if err != nil {
 				t.Fatalf("DeriveBlockKey: %v", err)
 			}

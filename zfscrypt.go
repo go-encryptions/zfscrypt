@@ -40,13 +40,19 @@ import (
 	"crypto/pbkdf2"
 	"crypto/sha1"
 	"crypto/sha512"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"hash"
+	"math"
 
 	"github.com/go-encryptions/ccm"
 	"github.com/go-encryptions/kdfbudget"
 )
+
+// BlockSaltLen is the length of the per-block salt (ZIO_DATA_SALT_LEN in
+// OpenZFS), the HKDF info DeriveBlockKey takes.
+const BlockSaltLen = 8
 
 // Suite enumerates the encryption algorithms OpenZFS supports for
 // dataset-level encryption.
@@ -166,7 +172,7 @@ const (
 // iters comes from an untrusted dataset header: the work is charged to a
 // kdfbudget.Default budget first, so an absurd count is refused with
 // ErrLimit before any hashing. OpenZFS has no upper bound; the default
-// budget accepts every count up to 2^31. Use DeriveWrappingKeyBudget to
+// budget accepts every count up to 2^30. Use DeriveWrappingKeyBudget to
 // choose the budget (kdfbudget.Unlimited for a trusted header).
 //
 // Output: WrappingKeyLen (32) bytes.
@@ -179,7 +185,7 @@ func DeriveWrappingKey(passphrase, salt []byte, iters int) ([]byte, error) {
 var ErrLimit = kdfbudget.ErrLimit
 
 // DeriveWrappingKeyBudget is DeriveWrappingKey with the caller's budget. The
-// PBKDF2 run (one SHA-1 output block) is charged to b before it starts; a
+// PBKDF2 run (two SHA-1 output blocks for the 32-byte key) is charged to b before it starts; a
 // nil or zero Budget refuses.
 func DeriveWrappingKeyBudget(passphrase, salt []byte, iters int, b *kdfbudget.Budget) ([]byte, error) {
 	if err := chargeIters(b, iters); err != nil {
@@ -192,13 +198,25 @@ func DeriveWrappingKeyBudget(passphrase, salt []byte, iters int, b *kdfbudget.Bu
 // refused derivation never reaches it.
 var pbkdf2Key = pbkdf2.Key[hash.Hash]
 
-// chargeIters charges one SHA-1 PBKDF2 output block of iters iterations to b.
-// iters is checked positive first, so the uint64 conversion cannot wrap.
+// pbkdf2Blocks is the number of SHA-1 output blocks PBKDF2 computes for a
+// WrappingKeyLen-byte key: ceil(32/20) = 2, each running iters iterations.
+const pbkdf2Blocks = (WrappingKeyLen + sha1.Size - 1) / sha1.Size
+
+// chargeIters charges every SHA-1 PBKDF2 output block of iters iterations to
+// b, once per block as kdfbudget requires. iters is checked positive first,
+// so the uint64 conversion cannot wrap.
 func chargeIters(b *kdfbudget.Budget, iters int) error {
 	if iters <= 0 {
 		return errors.New("zfscrypt: iters must be positive")
 	}
-	return b.ChargePBKDF2(kdfbudget.CostSHA1, uint64(iters))
+	// One atomic charge for all blocks: PBKDF2 costs 2 compressions per
+	// iteration per block, so this equals pbkdf2Blocks ChargePBKDF2 calls, but
+	// a refusal spends nothing.
+	const perIter = 2 * pbkdf2Blocks
+	if uint64(iters) > math.MaxUint64/perIter {
+		return fmt.Errorf("%w: %d PBKDF2 iterations overflow the work count", ErrLimit, iters)
+	}
+	return b.ChargeCompressions(kdfbudget.CostSHA1, uint64(iters)*perIter)
 }
 
 // WrappedKeyLen is the length of the wrapped (MEK || HMAC key) ciphertext
@@ -308,6 +326,9 @@ func DeriveBlockKey(suite Suite, mek, salt []byte) ([]byte, error) {
 	if len(mek) != klen {
 		return nil, fmt.Errorf("zfscrypt: mek for %s must be %d bytes, got %d", suite, klen, len(mek))
 	}
+	if len(salt) != BlockSaltLen {
+		return nil, fmt.Errorf("zfscrypt: block salt must be %d bytes, got %d", BlockSaltLen, len(salt))
+	}
 	// HKDF salt = empty; HKDF info = the per-block salt bytes.
 	return hkdf.Key(sha512.New, mek, nil, string(salt), klen)
 }
@@ -344,6 +365,17 @@ func HMAC(hmacKey, data []byte) []byte {
 	mac.Write(data)
 	sum := mac.Sum(nil)
 	return sum[:32]
+}
+
+// VerifyHMAC reports whether want is the HMAC of data under hmacKey, in
+// constant time. Compare MACs with it, never with bytes.Equal on the output
+// of HMAC. A want of any length other than 32 bytes is false, and so is a
+// key whose length is not HMACKeyLen.
+func VerifyHMAC(hmacKey, data, want []byte) bool {
+	if len(hmacKey) != HMACKeyLen {
+		return false
+	}
+	return subtle.ConstantTimeCompare(HMAC(hmacKey, data), want) == 1
 }
 
 // decryptAEAD is the inner helper: build the right AEAD instance
