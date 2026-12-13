@@ -50,6 +50,24 @@ jobs:
       - name: Coverage is 100%
         run: env "$(go -C "${{ github.workspace }}/tools/covblocks" tool -n github.com/go-fleettools/fleettools/cmd/covblocks)" cover.out
 
+  # 32-bit int: an untyped constant that overflows 32 bits compiles on
+  # 64-bit hosts and fails here, tests included. Compile and vet only.
+  build-386:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.5'
+      - name: Vet and compile the tests for 386
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: '386'
+        run: |
+          go vet ./...
+          go test -c -o zfscrypt-386.test .
+
   fuzz:
     runs-on: ubuntu-latest
     steps:
