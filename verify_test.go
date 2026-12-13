@@ -43,4 +43,9 @@ func TestVerifyHMAC(t *testing.T) {
 	if VerifyHMAC(key, []byte("other"), good) {
 		t.Error("a tag over other data was accepted")
 	}
+	for _, k := range [][]byte{nil, {}, key[:HMACKeyLen-1], append(append([]byte{}, key...), 0)} {
+		if VerifyHMAC(k, data, HMAC(k, data)) {
+			t.Errorf("a key of %d bytes was accepted", len(k))
+		}
+	}
 }

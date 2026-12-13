@@ -95,6 +95,24 @@ func TestChargeItersChargesEveryOutputBlock(t *testing.T) {
 	}
 }
 
+// A refused charge spends nothing, even when the first block alone would fit
+// the default budget (2^31 iterations: one block fits, two do not).
+func TestChargeItersRefusalSpendsNothing(t *testing.T) {
+	if strconv.IntSize < 64 {
+		t.Skip("needs a 64-bit int")
+	}
+	b := kdfbudget.Default()
+	if err := chargeIters(b, 1<<31); !errors.Is(err, ErrLimit) {
+		t.Fatalf("1<<31 iterations: got %v, want ErrLimit", err)
+	}
+	if b.Spent() != 0 {
+		t.Errorf("a refused charge spent %d units", b.Spent())
+	}
+	if err := chargeIters(kdfbudget.Unlimited(), int(^uint(0)>>1)); !errors.Is(err, ErrLimit) {
+		t.Errorf("MaxInt iterations: got %v, want ErrLimit", err)
+	}
+}
+
 func TestDeriveWrappingKeyBudgetNilRefuses(t *testing.T) {
 	if _, err := DeriveWrappingKeyBudget([]byte("p"), make([]byte, 8), 1000, nil); err == nil {
 		t.Fatal("a nil budget must refuse")

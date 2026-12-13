@@ -44,6 +44,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"math"
 
 	"github.com/go-encryptions/ccm"
 	"github.com/go-encryptions/kdfbudget"
@@ -171,7 +172,7 @@ const (
 // iters comes from an untrusted dataset header: the work is charged to a
 // kdfbudget.Default budget first, so an absurd count is refused with
 // ErrLimit before any hashing. OpenZFS has no upper bound; the default
-// budget accepts every count up to 2^31. Use DeriveWrappingKeyBudget to
+// budget accepts every count up to 2^30. Use DeriveWrappingKeyBudget to
 // choose the budget (kdfbudget.Unlimited for a trusted header).
 //
 // Output: WrappingKeyLen (32) bytes.
@@ -208,12 +209,14 @@ func chargeIters(b *kdfbudget.Budget, iters int) error {
 	if iters <= 0 {
 		return errors.New("zfscrypt: iters must be positive")
 	}
-	for range pbkdf2Blocks {
-		if err := b.ChargePBKDF2(kdfbudget.CostSHA1, uint64(iters)); err != nil {
-			return err
-		}
+	// One atomic charge for all blocks: PBKDF2 costs 2 compressions per
+	// iteration per block, so this equals pbkdf2Blocks ChargePBKDF2 calls, but
+	// a refusal spends nothing.
+	const perIter = 2 * pbkdf2Blocks
+	if uint64(iters) > math.MaxUint64/perIter {
+		return fmt.Errorf("%w: %d PBKDF2 iterations overflow the work count", ErrLimit, iters)
 	}
-	return nil
+	return b.ChargeCompressions(kdfbudget.CostSHA1, uint64(iters)*perIter)
 }
 
 // WrappedKeyLen is the length of the wrapped (MEK || HMAC key) ciphertext
@@ -366,8 +369,12 @@ func HMAC(hmacKey, data []byte) []byte {
 
 // VerifyHMAC reports whether want is the HMAC of data under hmacKey, in
 // constant time. Compare MACs with it, never with bytes.Equal on the output
-// of HMAC. A want of any length other than 32 bytes is false.
+// of HMAC. A want of any length other than 32 bytes is false, and so is a
+// key whose length is not HMACKeyLen.
 func VerifyHMAC(hmacKey, data, want []byte) bool {
+	if len(hmacKey) != HMACKeyLen {
+		return false
+	}
 	return subtle.ConstantTimeCompare(HMAC(hmacKey, data), want) == 1
 }
 

@@ -12,6 +12,7 @@ import (
 func FuzzInputs(f *testing.F) {
 	f.Add(uint8(AES256GCM), makePattern(32, 1), makePattern(12, 2), makePattern(16, 3), makePattern(96, 4), []byte("ad"))
 	f.Add(uint8(AES128CCM), makePattern(16, 1), makePattern(12, 2), makePattern(16, 3), makePattern(4096, 4), []byte(nil))
+	f.Add(uint8(AES256GCM), makePattern(32, 1), makePattern(12, 2), makePattern(16, 3), makePattern(BlockSaltLen, 4), []byte("ad"))
 	f.Add(uint8(0), []byte(nil), []byte(nil), []byte(nil), []byte(nil), []byte(nil))
 	f.Add(uint8(255), makePattern(33, 9), makePattern(13, 9), makePattern(17, 9), makePattern(80, 9), makePattern(24, 9))
 
