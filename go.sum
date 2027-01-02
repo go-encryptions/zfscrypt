@@ -1,4 +1,4 @@
-github.com/go-encryptions/ccm v0.1.2 h1:gDHQRlJ6+Jq6quK0QoayDd1AzleWHdKCn0/K6kV6820=
-github.com/go-encryptions/ccm v0.1.2/go.mod h1:N6dSqzbwzd+65hl2B8C/8S0avlWhGCbfY1DdAXSm0vo=
-github.com/go-encryptions/kdfbudget v0.1.1 h1:mT0Yf4BqslzzSuTEXWE2E0BgSigw1Ha66nYtwyZLHpI=
-github.com/go-encryptions/kdfbudget v0.1.1/go.mod h1:8mdvU3fDl6oyWKcTBOSI6Ws+sxZBYOxSPc9i4bpDzS0=
+github.com/go-encryptions/ccm v0.1.3 h1:gKl15Uv2mP+u7t0RSJf1phs1jazNLknOmUvLf6GLCmM=
+github.com/go-encryptions/ccm v0.1.3/go.mod h1:N6dSqzbwzd+65hl2B8C/8S0avlWhGCbfY1DdAXSm0vo=
+github.com/go-encryptions/kdfbudget v0.2.1 h1:bxDKCWLWO555heQIL/0sk2tRHR16XvgAnonAJMctj7c=
+github.com/go-encryptions/kdfbudget v0.2.1/go.mod h1:8mdvU3fDl6oyWKcTBOSI6Ws+sxZBYOxSPc9i4bpDzS0=
